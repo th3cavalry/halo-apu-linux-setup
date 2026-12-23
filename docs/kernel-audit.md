@@ -21,7 +21,8 @@ from tests on hardware.
 | SOF firmware install | always | Drop | left to distro packages |
 | Suspend hook | always | Drop | risky; needs a reproduced problem first |
 | `rrcfg` refresh-rate tool | feature | Drop | desktop settings cover it |
-| Copilot-to-Insert remap | preference | Later, opt-in | not a fix |
+| Copilot-to-Insert remap | preference | Opt-in `fix copilot-key` | not a fix |
+| `vm.max_map_count` sysctl | gaming | Drop | judgment: recent distros raise it |
 | HSA_OVERRIDE_GFX_VERSION | ROCm < 7.2 | Drop | current ROCm supports gfx1151 |
 
 ## New since the old script

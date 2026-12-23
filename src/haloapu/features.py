@@ -1,20 +1,20 @@
-"""Each feature turns (machine, system) into a list of actions. Nothing runs here."""
+"""Gaming, virtual machines, GPU memory and opt-in fixes. Nothing runs here."""
 
 from pathlib import Path
 
-from .actions import Run, WriteFile
+from .actions import Run, WriteFile, invoking_user
+from .packages import INSTALL, install
 
-INSTALL = {
-    "arch": ("pacman", "-S", "--needed", "--noconfirm"),
-    "fedora": ("dnf", "install", "-y"),
-    "debian": ("apt-get", "install", "-y"),
-    "suse": ("zypper", "--non-interactive", "install"),
-}
-# Steam is separate: it needs multilib / RPM Fusion / i386 enabled first.
+# Steam and Lutris are separate: Steam needs multilib / RPM Fusion / i386 first.
 GAMING = ("gamemode", "mangohud", "gamescope")
 STEAM = {"arch": "steam", "fedora": "steam", "debian": "steam-installer", "suse": "steam"}
-CONTAINERS = ("podman", "distrobox")
-TOOLBOX_IMAGE = "docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0"
+CACHYOS = ("cachyos-gaming-meta", "cachyos-gaming-applications")
+VIRT = {
+    "arch": ("qemu-full", "virt-manager", "virt-viewer", "dnsmasq", "libguestfs"),
+    "fedora": ("@virtualization",),
+    "debian": ("qemu-system", "libvirt-daemon-system", "libvirt-clients", "virt-manager"),
+    "suse": ("-t", "pattern", "kvm_server", "kvm_tools"),
+}
 INITRAMFS = {
     "arch": ("mkinitcpio", "-P"),
     "fedora": ("dracut", "--force", "--regenerate-all"),
@@ -40,25 +40,44 @@ WIFI_FILES = (
     (Path("/etc/modprobe.d/halo-apu-wifi.conf"), "options mt7925e disable_aspm=1\n"),
     (Path("/etc/NetworkManager/conf.d/halo-apu-wifi.conf"), "[connection]\nwifi.powersave = 2\n"),
 )
-SYMPTOMS = {name: entry[0] for name, entry in FIXES.items()} | {
-    "wifi-drops": "MT7925 WiFi disconnects (disables ASPM and power saving)",
+# The detachable keyboard of the ROG Flow Z13 (GZ302) is USB 0b05:1a30.
+COPILOT = (Path("/etc/udev/hwdb.d/90-halo-apu-copilot.hwdb"),
+           "evdev:input:b0003v0B05p1A30*\n KEYBOARD_KEY_70072=insert\n")
+WAKE = (Path("/etc/udev/rules.d/90-halo-apu-keyboard-wake.rules"),
+        'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0b05", '
+        'ATTR{idProduct}=="1a30", ATTR{power/wakeup}="disabled"\n')
+HWDB = ("sh", "-c", "systemd-hwdb update && udevadm trigger --subsystem-match=input")
+UDEV = ("sh", "-c", "udevadm control --reload && udevadm trigger --action=add --subsystem-match=usb")
+Z13_FIXES = {
+    "copilot-key": ("make the Copilot key act as Insert (Z13)", COPILOT, HWDB),
+    "keyboard-wake": ("keyboard cover wakes the machine from suspend (Z13)", WAKE, UDEV),
 }
+SYMPTOMS = (
+    {name: entry[0] for name, entry in FIXES.items()}
+    | {"wifi-drops": "MT7925 WiFi disconnects (disables ASPM and power saving)"}
+    | {name: entry[0] for name, entry in Z13_FIXES.items()}
+)
 
 
-def _install(system, packages):
-    return Run(INSTALL[system.family] + tuple(packages))
+def is_z13(machine) -> bool:
+    return "GZ302" in machine.product
 
 
-def gaming(machine, system, steam=False):
-    packages = GAMING + ((STEAM[system.family],) if steam else ())
-    return [_install(system, packages)]
+def gaming(machine, system, steam=False, lutris=False):
+    extra = ((STEAM[system.family],) if steam else ()) + (("lutris",) if lutris else ())
+    if system.distro == "cachyos":
+        return [install(system, CACHYOS + extra)]
+    # Gamescope is missing from some Debian and Ubuntu releases (24.04 has none).
+    packages = tuple(p for p in GAMING if system.family != "debian" or p != "gamescope")
+    return [install(system, packages + extra)]
 
 
-def ai(machine, system):
-    return [
-        _install(system, CONTAINERS),
-        Run(("distrobox", "create", "--yes", "--name", "halo-ai", "--image", TOOLBOX_IMAGE), as_user=True),
-    ]
+def virt(machine, system):
+    user = invoking_user().pw_name
+    steps = [install(system, VIRT[system.family])]
+    if system.family != "fedora":  # Fedora's group enables its own sockets
+        steps.append(Run(("systemctl", "enable", "--now", "libvirtd")))
+    return steps + [Run(("usermod", "-aG", "libvirt", user))]
 
 
 def memory(machine, system, gpu_gib):
@@ -73,6 +92,15 @@ def memory(machine, system, gpu_gib):
 def fix(machine, system, name):
     if name == "wifi-drops":
         return [WriteFile(path, "# Managed by halo-apu\n" + body) for path, body in WIFI_FILES]
+    if name in Z13_FIXES:
+        if not is_z13(machine):
+            raise RuntimeError(f"{name} is only for the ROG Flow Z13 (GZ302)")
+        _, (path, body), reload = Z13_FIXES[name]
+        # The first run only registers the reload for undo, to run after removal.
+        return [Run(reload, undo=reload), WriteFile(path, "# Managed by halo-apu\n" + body),
+                Run(reload)]
+    if system.atomic or not system.family:
+        raise RuntimeError(f"{name} needs an initramfs rebuild, which isn't supported here yet")
     _, option, value, path = FIXES[name]
     content = f"# Managed by halo-apu: {name}\noptions amdgpu {option}={value}\n"
     return [WriteFile(path, content), Run(INITRAMFS[system.family])]

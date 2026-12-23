@@ -1,19 +1,20 @@
 # Migration from the Bash version
 
-## Done in the foundation
-Detection (data-driven generations), kernel check, dry run, undo,
-gaming basics, llama.cpp ROCm toolbox, shared-memory limit, opt-in compute and
-display fixes, old-install warnings.
+## Ported
+Detection, kernel and firmware checks, dry run, undo, gaming, AI apps, shared-memory
+limit, virtual machines, power, battery, lighting, tray, opt-in fixes,
+old-install warnings.
 
-## To port, each only after confirming it is still needed on current kernels
-- Copilot-key remap and Z13 keyboard wake, as opt-ins (see kernel-audit.md)
-- Power profiles: z13ctl on ASUS, desktop power profiles elsewhere
-- ASUS control through z13ctl
-- Tray app
-- Ollama (bound to 127.0.0.1), vLLM, ComfyUI
-- Hypervisor
-- Image-based distributions
+## Before 7.0
+- Test on Strix Halo and Gorgon Halo hardware (see llm-engines.md and kernel-audit.md)
+- Package names on Arch, Fedora, openSUSE and Debian
+- Add a LICENSE file
 
-## Dropped
-- Running downloaded scripts as root
-- HSA_OVERRIDE_GFX_VERSION
+## Later
+- `gaming` and `virt` on image-based distributions
+- Palm detection on the Z13 touchpad, once fixed upstream
+
+## Not ported
+- LM Studio, text-generation-webui, LibreChat: install from their own projects
+- VirtualBox, the refresh-rate tool, Python AI libraries on the host
+- Running downloaded scripts as root; HSA_OVERRIDE_GFX_VERSION
