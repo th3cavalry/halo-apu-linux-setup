@@ -1,0 +1,15 @@
+# A new Halo generation is a new [[generation]] entry, with no code change.
+# Matched against the CPU model name. PCI IDs can't tell generations apart:
+# Strix Halo and Gorgon Halo are both gfx1151, 1002:1586.
+
+[[generation]]
+id = "strix-halo"
+name = "Strix Halo"
+cpu_pattern = 'Ryzen AI Max\+?( PRO)? 3\d\d'
+gfx = "gfx1151"
+
+[[generation]]
+id = "gorgon-halo"
+name = "Gorgon Halo"
+cpu_pattern = 'Ryzen AI Max\+?( PRO)? 4\d\d'
+gfx = "gfx1151"
