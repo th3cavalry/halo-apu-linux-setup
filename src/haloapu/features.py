@@ -24,6 +24,18 @@ INITRAMFS = {
 TTM_CONF = Path("/etc/modprobe.d/halo-apu-ttm.conf")
 MIN_OS_GIB = 8
 
+# Opt-in only, for people who have the symptom. Never applied by default.
+# name: (symptom, amdgpu module option, value, file)
+# Both display fixes share a file, so choosing one replaces the other.
+FIXES = {
+    "compute-hang": ("GPU hangs during ROCm compute", "cwsr_enable", "0",
+                     Path("/etc/modprobe.d/halo-apu-compute.conf")),
+    "display-artifacts": ("artifacts on the built-in panel (disables PSR-SU, Panel Replay)",
+                          "dcdebugmask", "0x600", Path("/etc/modprobe.d/halo-apu-display.conf")),
+    "display-freeze": ("display freezes or black screen (disables all PSR, Panel Replay)",
+                       "dcdebugmask", "0x410", Path("/etc/modprobe.d/halo-apu-display.conf")),
+}
+
 
 def _install(system, packages):
     return Run(INSTALL[system.family] + tuple(packages))
@@ -48,3 +60,9 @@ def memory(machine, system, gpu_gib):
         raise ValueError(f"--gpu-gib must be between 1 and {limit} on this machine")
     content = f"# Managed by halo-apu\noptions ttm pages_limit={gpu_gib * 262144}\n"
     return [WriteFile(TTM_CONF, content), Run(INITRAMFS[system.family])]
+
+
+def fix(machine, system, name):
+    _, option, value, path = FIXES[name]
+    content = f"# Managed by halo-apu: {name}\noptions amdgpu {option}={value}\n"
+    return [WriteFile(path, content), Run(INITRAMFS[system.family])]

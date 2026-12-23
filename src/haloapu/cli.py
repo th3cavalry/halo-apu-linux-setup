@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from . import __version__, actions, features, hardware
+from . import __version__, actions, features, hardware, legacy
 from . import system as osinfo
 
 
@@ -15,6 +15,8 @@ def doctor(machine, system) -> int:
     print(f"Memory    {machine.ram_gib} GiB visible to the OS")
     print(f"Distro    {system.distro} (family: {system.family or 'unsupported'}, atomic: {system.atomic})")
     print(f"Kernel    {system.kernel}: {'OK' if ok else 'WARNING'}, {why}")
+    for warning in legacy.warnings():
+        print(f"WARNING   {warning}")
     return 0 if ok and machine.generation and system.family else 1
 
 
@@ -31,6 +33,8 @@ def build_parser():
     sub.add_parser("ai", parents=[common], help="llama.cpp ROCm toolbox")
     m = sub.add_parser("memory", parents=[common], help="raise the GPU shared-memory limit")
     m.add_argument("--gpu-gib", type=int, required=True)
+    f = sub.add_parser("fix", parents=[common], help="opt-in fix for a specific symptom")
+    f.add_argument("name", nargs="?", choices=sorted(features.FIXES), help="omit to list")
     return p
 
 
@@ -39,13 +43,17 @@ def main(argv=None) -> int:
     machine, system = hardware.detect(), osinfo.detect()
     if args.command == "doctor":
         return doctor(machine, system)
+    if args.command == "fix" and not args.name:
+        for name, (symptom, *_) in features.FIXES.items():
+            print(f"{name:20} {symptom}")
+        return 0
     try:
         if args.command == "undo":
             if os.geteuid() != 0:
                 raise RuntimeError("undo needs sudo")
             restored = actions.undo()
             print("\n".join(restored) or "nothing to undo")
-            if str(features.TTM_CONF) in restored:
+            if any("modprobe.d" in path for path in restored):
                 print("Rebuild your initramfs and reboot to finish.")
             return 0
         if not machine.generation:
@@ -58,6 +66,8 @@ def main(argv=None) -> int:
             plan = features.gaming(machine, system, args.steam)
         elif args.command == "ai":
             plan = features.ai(machine, system)
+        elif args.command == "fix":
+            plan = features.fix(machine, system, args.name)
         else:
             plan = features.memory(machine, system, args.gpu_gib)
         for step in plan:
@@ -68,7 +78,7 @@ def main(argv=None) -> int:
         if os.geteuid() != 0:
             raise RuntimeError("--apply needs sudo")
         actions.apply(plan)
-        print("Done." + (" Reboot to use the new limit." if args.command == "memory" else ""))
+        print("Done." + (" Reboot to apply." if args.command in ("memory", "fix") else ""))
         return 0
     except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as e:
         print(f"error: {e}", file=sys.stderr)

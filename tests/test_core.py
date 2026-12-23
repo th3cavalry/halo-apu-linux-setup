@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from haloapu import actions, features, hardware, system
+from haloapu import actions, features, hardware, legacy, system
 
 
 def fake_root(cpu, kib=131_000_000):
@@ -71,3 +71,23 @@ class Undo(unittest.TestCase):
         actions.undo(journal)
         self.assertEqual((d / "old").read_text(), "before")
         self.assertFalse((d / "new").exists())
+
+
+class Fixes(unittest.TestCase):
+    machine = hardware.detect(fake_root("AMD RYZEN AI MAX+ 395"))
+
+    def test_display_fixes_replace_each_other(self):
+        a = features.fix(self.machine, sysinfo(), "display-artifacts")[0]
+        b = features.fix(self.machine, sysinfo(), "display-freeze")[0]
+        self.assertEqual(a.path, b.path)
+        self.assertIn("dcdebugmask=0x410", b.content)
+
+
+class Legacy(unittest.TestCase):
+    def test_flags_old_hook_and_cmdline(self):
+        root = fake_root("x")
+        self.assertEqual(legacy.warnings(root), [])
+        (root / legacy.HOOK).parent.mkdir(parents=True)
+        (root / legacy.HOOK).write_text("")
+        (root / "proc/cmdline").write_text("quiet amdgpu.dcdebugmask=0x600")
+        self.assertEqual(len(legacy.warnings(root)), 2)

@@ -13,7 +13,8 @@ Needs Python 3.11+. From a clone, with no install step:
     sudo env PYTHONPATH=src python3 -m haloapu gaming --apply
     sudo env PYTHONPATH=src python3 -m haloapu undo
 
-Commands: `doctor`, `gaming [--steam]`, `ai`, `memory --gpu-gib N`, `undo`.
+Commands: `doctor`, `gaming [--steam]`, `ai`, `memory --gpu-gib N`, `fix [name]`, `undo`.
+`doctor` also warns about leftovers from the old Bash installer.
 
 - Nothing changes without `--apply`.
 - `undo` restores changed files. It does not remove packages or containers.
