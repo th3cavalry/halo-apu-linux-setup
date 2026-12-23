@@ -88,6 +88,6 @@ class Legacy(unittest.TestCase):
         root = fake_root("x")
         self.assertEqual(legacy.warnings(root), [])
         (root / legacy.HOOK).parent.mkdir(parents=True)
-        (root / legacy.HOOK).write_text("")
+        (root / legacy.HOOK).write_text('if ! mount | grep -q "x"; then')
         (root / "proc/cmdline").write_text("quiet amdgpu.dcdebugmask=0x600")
         self.assertEqual(len(legacy.warnings(root)), 2)
