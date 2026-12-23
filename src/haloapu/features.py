@@ -35,6 +35,14 @@ FIXES = {
     "display-freeze": ("display freezes or black screen (disables all PSR, Panel Replay)",
                        "dcdebugmask", "0x410", Path("/etc/modprobe.d/halo-apu-display.conf")),
 }
+# WiFi needs no initramfs rebuild: the driver loads from the root filesystem.
+WIFI_FILES = (
+    (Path("/etc/modprobe.d/halo-apu-wifi.conf"), "options mt7925e disable_aspm=1\n"),
+    (Path("/etc/NetworkManager/conf.d/halo-apu-wifi.conf"), "[connection]\nwifi.powersave = 2\n"),
+)
+SYMPTOMS = {name: entry[0] for name, entry in FIXES.items()} | {
+    "wifi-drops": "MT7925 WiFi disconnects (disables ASPM and power saving)",
+}
 
 
 def _install(system, packages):
@@ -63,6 +71,8 @@ def memory(machine, system, gpu_gib):
 
 
 def fix(machine, system, name):
+    if name == "wifi-drops":
+        return [WriteFile(path, "# Managed by halo-apu\n" + body) for path, body in WIFI_FILES]
     _, option, value, path = FIXES[name]
     content = f"# Managed by halo-apu: {name}\noptions amdgpu {option}={value}\n"
     return [WriteFile(path, content), Run(INITRAMFS[system.family])]

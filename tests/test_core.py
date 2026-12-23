@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from haloapu import actions, features, hardware, legacy, system
+from haloapu import actions, features, firmware, hardware, legacy, system
 
 
 def fake_root(cpu, kib=131_000_000):
@@ -89,5 +89,20 @@ class Legacy(unittest.TestCase):
         self.assertEqual(legacy.warnings(root), [])
         (root / legacy.HOOK).parent.mkdir(parents=True)
         (root / legacy.HOOK).write_text('if ! mount | grep -q "x"; then')
+        self.assertEqual(len(legacy.warnings(root)), 1)
         (root / "proc/cmdline").write_text("quiet amdgpu.dcdebugmask=0x600")
         self.assertEqual(len(legacy.warnings(root)), 2)
+
+
+class Firmware(unittest.TestCase):
+    def test_reads_mes_not_kiq(self):
+        root = fake_root("x")
+        d = root / "sys/kernel/debug/dri/0"
+        d.mkdir(parents=True)
+        (d / "amdgpu_firmware_info").write_text(
+            "MES_KIQ feature version: 6, firmware version: 0x0000006f\n"
+            "MES feature version: 1, firmware version: 0x00000083\n")
+        self.assertEqual(firmware.mes_version(root), 0x83)
+        self.assertIn("WARNING", firmware.status(0x83))
+        self.assertIn("WARNING", firmware.status(0x7e))
+        self.assertIn("no known problem", firmware.status(0x80))

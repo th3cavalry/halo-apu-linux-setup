@@ -14,7 +14,7 @@ Needs Python 3.11+. From a clone, with no install step:
     sudo env PYTHONPATH=src python3 -m haloapu undo
 
 Commands: `doctor`, `gaming [--steam]`, `ai`, `memory --gpu-gib N`, `fix [name]`, `undo`.
-`doctor` also warns about leftovers from the old Bash installer.
+`doctor` checks GPU firmware (with sudo) and warns about leftovers from the old Bash installer.
 
 - Nothing changes without `--apply`.
 - `undo` restores changed files. It does not remove packages or containers.

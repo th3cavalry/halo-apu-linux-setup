@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from . import __version__, actions, features, hardware, legacy
+from . import __version__, actions, features, firmware, hardware, legacy
 from . import system as osinfo
 
 
@@ -15,6 +15,7 @@ def doctor(machine, system) -> int:
     print(f"Memory    {machine.ram_gib} GiB visible to the OS")
     print(f"Distro    {system.distro} (family: {system.family or 'unsupported'}, atomic: {system.atomic})")
     print(f"Kernel    {system.kernel}: {'OK' if ok else 'WARNING'}, {why}")
+    print(f"MES fw    {firmware.status(firmware.mes_version())}")
     for warning in legacy.warnings():
         print(f"WARNING   {warning}")
     return 0 if ok and machine.generation and system.family else 1
@@ -34,7 +35,7 @@ def build_parser():
     m = sub.add_parser("memory", parents=[common], help="raise the GPU shared-memory limit")
     m.add_argument("--gpu-gib", type=int, required=True)
     f = sub.add_parser("fix", parents=[common], help="opt-in fix for a specific symptom")
-    f.add_argument("name", nargs="?", choices=sorted(features.FIXES), help="omit to list")
+    f.add_argument("name", nargs="?", choices=sorted(features.SYMPTOMS), help="omit to list")
     return p
 
 
@@ -44,7 +45,7 @@ def main(argv=None) -> int:
     if args.command == "doctor":
         return doctor(machine, system)
     if args.command == "fix" and not args.name:
-        for name, (symptom, *_) in features.FIXES.items():
+        for name, symptom in features.SYMPTOMS.items():
             print(f"{name:20} {symptom}")
         return 0
     try:
