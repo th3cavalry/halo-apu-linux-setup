@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # Strix Halo LLM/AI Module
-# Version: 6.8.0
+# Version: 6.8.1
 #
 # This module installs LLM backends for the ASUS ROG Flow Z13 (GZ302)
 # Uses official installation methods - no custom builds
@@ -40,7 +40,7 @@ elif [[ -f "${SCRIPT_DIR}/strix-halo-utils.sh" ]]; then
 else
     echo "strix-halo-utils.sh not found. Downloading..."
     mkdir -p "$(dirname "${SCRIPT_DIR}/strix-halo-utils.sh")" || { echo "Error: Failed to create directory"; exit 1; }
-    GITHUB_RAW_URL="${GITHUB_RAW_URL:-https://raw.githubusercontent.com/th3cavalry/strix-halo-linux-setup/main}"
+    GITHUB_RAW_URL="${GITHUB_RAW_URL:-https://raw.githubusercontent.com/th3cavalry/halo-apu-linux-setup/main}"
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL "${GITHUB_RAW_URL}/strix-halo-lib/utils.sh" -o "${SCRIPT_DIR}/strix-halo-utils.sh" || { echo "Error: curl failed"; exit 1; }
     elif command -v wget >/dev/null 2>&1; then
@@ -72,10 +72,8 @@ VLLM_VENV="/opt/strix-halo-vllm"
 # Detect ROCm version
 # Returns: version string (e.g., "7.2.0") or "unknown"
 get_rocm_version() {
-    if command -v rocminfo &>/dev/null; then
-        rocminfo 2>/dev/null | grep -oP 'ROCm Runtime Version: \K[0-9.]+' | head -1
-    elif [[ -f /opt/rocm/.info/version ]]; then
-        cat /opt/rocm/.info/version 2>/dev/null
+    if [[ -f /opt/rocm/.info/version ]]; then
+        cat /opt/rocm/.info/version
     else
         echo "unknown"
     fi
@@ -86,8 +84,9 @@ rocm_has_native_gfx1151() {
     local version
     version=$(get_rocm_version)
     
+    # Not installed yet: assume a current release, which needs no override.
     if [[ "$version" == "unknown" ]]; then
-        return 1
+        return 0
     fi
     
     local major minor
@@ -150,6 +149,19 @@ install_ollama() {
     
     if command -v ollama &>/dev/null; then
         info "Ollama already installed: $(ollama --version 2>/dev/null || echo 'unknown')"
+        # Close the network exposure written by versions up to 6.8.0.
+        if [[ "${OLLAMA_LAN:-0}" != "1" ]] && grep -qs 'OLLAMA_HOST=0.0.0.0' "$OLLAMA_ENV_FILE"; then
+            sed -i 's/OLLAMA_HOST=0.0.0.0/OLLAMA_HOST=127.0.0.1/' "$OLLAMA_ENV_FILE"
+            systemctl daemon-reload
+            systemctl try-restart ollama
+            info "Ollama now listens on this machine only"
+        fi
+        if [[ "${OLLAMA_LAN:-0}" == "1" ]] && grep -qs 'OLLAMA_HOST=127.0.0.1' "$OLLAMA_ENV_FILE"; then
+            sed -i 's/OLLAMA_HOST=127.0.0.1/OLLAMA_HOST=0.0.0.0/' "$OLLAMA_ENV_FILE"
+            systemctl daemon-reload
+            systemctl try-restart ollama
+            warning "Ollama is now reachable from your network, without authentication"
+        fi
         return 0
     fi
     
@@ -166,7 +178,7 @@ install_ollama() {
 # ROCm 7.2+ has native gfx1151 support
 Environment="HIP_VISIBLE_DEVICES=0"
 Environment="GPU_MAX_HW_QUEUES=8"
-Environment="OLLAMA_HOST=0.0.0.0"
+Environment="OLLAMA_HOST=127.0.0.1"
 EOF
     else
         # ROCm < 7.2 - needs HSA override
@@ -176,10 +188,15 @@ EOF
 Environment="HSA_OVERRIDE_GFX_VERSION=11.0.0"
 Environment="HIP_VISIBLE_DEVICES=0"
 Environment="GPU_MAX_HW_QUEUES=8"
-Environment="OLLAMA_HOST=0.0.0.0"
+Environment="OLLAMA_HOST=127.0.0.1"
 EOF
     fi
     
+    # LAN access has no authentication, so it is opt-in: OLLAMA_LAN=1
+    if [[ "${OLLAMA_LAN:-0}" == "1" ]]; then
+        sed -i 's/OLLAMA_HOST=127.0.0.1/OLLAMA_HOST=0.0.0.0/' "$OLLAMA_ENV_FILE"
+    fi
+
     systemctl daemon-reload
     systemctl enable --now ollama
     
@@ -384,8 +401,10 @@ install_openwebui() {
     docker run -d \
         --name open-webui \
         --restart always \
-        -p 3000:8080 \
-        --add-host=host.docker.internal:host-gateway \
+        --network=host \
+        -e HOST=127.0.0.1 \
+        -e PORT=3000 \
+        -e OLLAMA_BASE_URL=http://127.0.0.1:11434 \
         -v open-webui:/app/backend/data \
         ghcr.io/open-webui/open-webui:main
     
@@ -409,7 +428,7 @@ install_sillytavern() {
     docker run -d \
         --name sillytavern \
         --restart always \
-        -p 8000:8000 \
+        -p 127.0.0.1:8000:8000 \
         --add-host=host.docker.internal:host-gateway \
         -v sillytavern-config:/home/node/app/config \
         -v sillytavern-data:/home/node/app/data \
@@ -417,6 +436,7 @@ install_sillytavern() {
     
     success "SillyTavern installed"
     info "Access: http://localhost:8000"
+    info "To reach Ollama from this container, rerun the installer as: sudo OLLAMA_LAN=1 ./strix-halo-setup.sh"
 }
 
 install_textgenwebui() {

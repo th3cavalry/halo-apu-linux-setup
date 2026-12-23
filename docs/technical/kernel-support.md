@@ -194,4 +194,4 @@ On Limine-managed systems, the installer updates `/etc/default/limine` when pres
 
 - [Kernel.org Releases](https://www.kernel.org/releases.html)
 - [ASUS Linux Community](https://asus-linux.org)
-- [GZ302 Repository](https://github.com/th3cavalry/GZ302-Linux-Setup)
+- [GZ302 Repository](https://github.com/th3cavalry/halo-apu-linux-setup)

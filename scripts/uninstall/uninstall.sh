@@ -8,7 +8,7 @@
 #
 # This script completely removes:
 # - z13ctl daemon, binary, and systemd units
-# - Hardware fixes (kernel parameters, modprobe configs)
+# - Hardware fix modprobe configs (bootloader kernel parameters are NOT removed)
 # - Power/Display management tools (pwrcfg, rrcfg wrappers)
 # - RGB control wrappers (gz302-rgb)
 # - Command Center (Tray Icon)
@@ -205,7 +205,14 @@ main() {
         rmdir --ignore-fail-on-non-empty "/etc/systemd/system/asusd.service.d"
     fi
     
+    # AI module settings
+    remove_file "/etc/systemd/system/ollama.service.d/strix-halo.conf"
+    remove_file "/etc/profile.d/strix-halo-rocm.sh"
+    systemctl daemon-reload
+    systemctl try-restart ollama 2>/dev/null || true
+
     echo
+    warning "Kernel parameters remain in your bootloader config. Remove any amd_pstate= or amdgpu.* entries the installer added."
     success "Uninstallation complete."
     warning "A reboot is recommended to clear running kernel modules and processes."
 }

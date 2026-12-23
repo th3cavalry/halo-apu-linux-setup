@@ -39,8 +39,8 @@ Documentation for the ASUS ROG Flow Z13 (GZ302) Linux Setup project.
 ## Repository Structure
 
 ```text
-GZ302-Linux-Setup/
-├── strix-halo-setup.sh         # Unified installer (v6.8.0)
+halo-apu-linux-setup/
+├── strix-halo-setup.sh         # Unified installer (v6.8.1)
 ├── strix-halo-lib/             # Shared bash libraries
 ├── modules/               # Optional modules (gaming, AI, hypervisor)
 ├── scripts/               # Standalone tools & utilities
@@ -55,7 +55,7 @@ GZ302-Linux-Setup/
 To pull the latest fixes and apply them:
 
 ```bash
-cd GZ302-Linux-Setup
+cd halo-apu-linux-setup
 git pull
 sudo bash strix-halo-setup.sh
 ```
@@ -67,4 +67,4 @@ sudo bash strix-halo-setup.sh
 
 1. Check [Kernel Support](kernel-support.md) for compatibility issues
 2. See [Testing Guide](testing-guide.md) for diagnostic commands
-3. Open an issue: [GitHub Issues](https://github.com/th3cavalry/strix-halo-linux-setup/issues)
+3. Open an issue: [GitHub Issues](https://github.com/th3cavalry/halo-apu-linux-setup/issues)

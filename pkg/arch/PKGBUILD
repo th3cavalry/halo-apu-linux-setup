@@ -1,10 +1,10 @@
 # Maintainer: th3cavalry <github.com/th3cavalry>
 pkgname=strix-halo-setup
-pkgver=6.8.0
+pkgver=6.8.1
 pkgrel=1
 pkgdesc="Linux optimization suite for ASUS ROG Flow Z13 (GZ302) — z13ctl backend"
 arch=('any')
-url="https://github.com/th3cavalry/strix-halo-linux-setup"
+url="https://github.com/th3cavalry/halo-apu-linux-setup"
 license=('MIT')
 depends=('bash' 'curl')
 optdepends=(
@@ -18,7 +18,7 @@ source=("${url}/archive/refs/heads/main.zip")
 sha256sums=('SKIP')
 
 package() {
-    cd "$srcdir/GZ302-Linux-Setup-main"
+    cd "$srcdir/halo-apu-linux-setup-main"
 
     # Install main setup script
     install -Dm755 strix-halo-setup.sh "$pkgdir/usr/local/bin/strix-halo-setup"

@@ -2,6 +2,16 @@
 
 All notable changes to Strix Halo Linux Setup will be documented in this file.
 
+## [6.8.1] - 2026-12-23
+### Fixed
+- Suspend hook could unbind mounted eMMC/SD storage; it is now installed on the GZ302 only.
+- `-y` answered yes to prompts that default to no.
+- Gaming, AI and hypervisor modules failed to launch.
+- Ollama and the web UIs were reachable from the network by default (`OLLAMA_LAN=1` restores Ollama LAN access).
+- Fresh installs no longer set `HSA_OVERRIDE_GFX_VERSION`.
+- Toolbox updated to ROCm 10.0 and created for your user, not root.
+- Arch PKGBUILD path, repository URLs, uninstall leftovers.
+
 ## [6.8.0] - 2026-05-23
 
 ### Added

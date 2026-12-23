@@ -140,7 +140,18 @@ case "$1" in
             for dev in "$MMC_DRIVER_PATH"/mmc*; do
                 [[ -e "$dev" ]] || continue
                 dev_name=$(basename "$dev")
-                if ! mount | grep -q "^/dev/${dev_name}"; then
+                # Sysfs names (mmc0:0001) differ from block names (mmcblk0).
+                # Skip any card with a mounted, swap or ZFS volume, or if unsure.
+                in_use=false
+                for blk in "$dev"/block/*; do
+                    [[ -e "$blk" ]] || continue
+                    if ! usage=$(lsblk -nro MOUNTPOINT,FSTYPE "/dev/$(basename "$blk")"); then
+                        in_use=true
+                    elif grep -qE '(^|[[:space:]])(/|\[SWAP\])|zfs_member' <<< "$usage"; then
+                        in_use=true
+                    fi
+                done
+                if [[ "$in_use" == false ]]; then
                     log "Unbinding $dev_name"
                     echo "$dev_name" >> "$STATE_DIR/mmc-devices"
                     echo "$dev_name" > "$MMC_DRIVER_PATH/unbind" 2>/dev/null || true

@@ -3,7 +3,7 @@
 # ==============================================================================
 # Strix Halo Linux Setup — Unified Installer
 # Author: th3cavalry using Copilot
-# Version: 6.8.0
+# Version: 6.8.1
 #
 # Supported devices (Strix Halo platform — AMD Ryzen AI MAX / MAX+):
 # BEGIN AUTO-GENERATED SUPPORTED DEVICES
@@ -81,12 +81,12 @@ while [[ $# -gt 0 ]]; do
         --no-modules)    SKIP_MODULES=true; shift ;;
         -h|--help)
             cat << 'EOF'
-Strix Halo Linux Setup — Unified Installer v6.8.0
+Strix Halo Linux Setup — Unified Installer v6.8.1
 
 Usage: sudo ./strix-halo-setup.sh [OPTIONS]
 
 Options:
-  -y, --assume-yes   Accept all defaults (non-interactive)
+  -y, --assume-yes   Accept each prompt's default (optional modules stay off)
   --fixes-only       Apply hardware fixes only (skip z13ctl, tools, modules)
   --tools-only       Install tools only (skip hardware fixes and modules)
   --no-fixes         Skip hardware fixes
@@ -116,10 +116,10 @@ EOF
 done
 
 # --- GitHub base URL ---
-GITHUB_RAW_URL="https://raw.githubusercontent.com/th3cavalry/GZ302-Linux-Setup/main"
+GITHUB_RAW_URL="https://raw.githubusercontent.com/th3cavalry/halo-apu-linux-setup/main"
 
 # --- Version (read once at startup) ---
-SETUP_VERSION="6.8.0"
+SETUP_VERSION="6.8.1"
 
 # --- Script directory detection ---
 resolve_script_dir() {
@@ -247,7 +247,8 @@ prompt_section() {
     local prompt="$1"
     local default="${2:-Y}"
     if [[ "$ASSUME_YES" == "true" ]]; then
-        return 0
+        [[ "$default" =~ ^[Yy] ]]
+        return
     fi
     ask_yes_no "$prompt" "$default"
 }
@@ -370,6 +371,12 @@ apply_hardware_fixes() {
 }
 
 install_suspend_fix() {
+    # The hook hardcodes GZ302 USB and HID details.
+    if [[ "${DEVICE_MODEL:-}" != *GZ302* ]]; then
+        rm -f /usr/lib/systemd/system-sleep/gz302-reset.sh
+        info "Suspend fix is for the GZ302 only; skipping."
+        return 0
+    fi
     info "Installing suspend/resume fix..."
     local fix_script="${SCRIPT_DIR}/scripts/fix-suspend.sh"
     if [[ -f "$fix_script" ]]; then
@@ -875,7 +882,7 @@ install_gaming_module() {
     info "Gaming packages: Steam, Lutris, MangoHUD, GameMode, Wine, Proton-GE"
     echo
 
-    download_and_execute_module "gz302-gaming" "$distro"
+    download_and_execute_module "gaming" "$distro"
 }
 
 # ==============================================================================
@@ -897,7 +904,11 @@ install_ai_module() {
     fi
     echo
 
-    download_and_execute_module "gz302-llm" "$distro"
+    if [[ "$(printf '%s\n' 6.18.4 "$(uname -r | cut -d- -f1)" | sort -V | head -1)" != "6.18.4" ]]; then
+        warning "AMD recommends kernel 6.18.4+ for ROCm (some Ubuntu 24.04 kernels have backports)"
+    fi
+
+    download_and_execute_module "llm" "$distro"
 }
 
 # ==============================================================================
@@ -911,7 +922,7 @@ install_other_tools() {
     distro=$(detect_distribution)
 
     if prompt_section "Install Hypervisor? (KVM/QEMU, libvirt, virt-manager)" N; then
-        download_and_execute_module "gz302-hypervisor" "$distro"
+        download_and_execute_module "hypervisor" "$distro"
     fi
 
     echo
@@ -1009,7 +1020,7 @@ _install_strix_halo_toolboxes() {
             ;;
         debian|ubuntu)
             apt install -y distrobox 2>/dev/null || \
-                curl -s https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix /usr/local 2>/dev/null || true
+                warning "Could not install distrobox from the distribution repositories"
             ;;
         fedora)
             dnf install -y distrobox 2>/dev/null || true
@@ -1027,8 +1038,10 @@ _install_strix_halo_toolboxes() {
 
     info "Pulling the latest Strix Halo ROCm toolbox image..."
     info "This downloads a container image (~3-5 GB) — it may take a while."
-    distrobox create --name strix-halo-ai \
-        --image kyuz0/amd-strix-halo-toolboxes:rocm-7.2.3 \
+    local real_user
+    real_user=$(get_real_user)
+    sudo -u "$real_user" -H distrobox create --name strix-halo-ai \
+        --image docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0 \
         --yes 2>/dev/null || {
         warning "Could not create Strix Halo AI toolbox — see https://strix-halo-toolboxes.com for troubleshooting"
         return 1

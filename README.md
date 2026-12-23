@@ -1,6 +1,6 @@
 # Strix Halo Linux Setup
 
-![Version](https://img.shields.io/badge/version-6.8.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-6.8.1-blue?style=for-the-badge)
 ![Kernel](https://img.shields.io/badge/Kernel-6.14%2B-orange?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-AMD%20Strix%20Halo-red?style=for-the-badge)
@@ -10,6 +10,11 @@
 Hardware auto-detection, per-device fixes, a vendor-neutral Strix Halo dashboard, and ASUS hardware control via [z13ctl](https://github.com/dahui/z13ctl) where applicable.
 
 Supports the known Strix Halo device matrix below plus other confirmed Strix Halo hardware through the generic baseline profile.
+
+> [!IMPORTANT]
+> A Python rewrite (not yet tested on hardware) is in progress on the [`v7` branch](https://github.com/th3cavalry/halo-apu-linux-setup/tree/v7).
+> If you installed 6.8.0 or earlier on a GZ302, update and rerun the installer to replace the old suspend hook, which could unbind a mounted SD card or eMMC.
+> On other devices, delete `/usr/lib/systemd/system-sleep/gz302-reset.sh`.
 
 ---
 
@@ -41,8 +46,8 @@ Supports the known Strix Halo device matrix below plus other confirmed Strix Hal
 One script handles everything. It auto-detects your hardware and selects the relevant sections:
 
 ```bash
-curl -L https://raw.githubusercontent.com/th3cavalry/strix-halo-linux-setup/main/strix-halo-setup.sh -o strix-halo-setup.sh
-chmod +x strix-halo-setup.sh
+git clone https://github.com/th3cavalry/halo-apu-linux-setup
+cd halo-apu-linux-setup
 sudo ./strix-halo-setup.sh
 ```
 
@@ -59,7 +64,7 @@ The installer detects your device, distribution, kernel, and capabilities, then 
 ### CLI Flags
 
 ```bash
-sudo ./strix-halo-setup.sh -y              # Accept all defaults (non-interactive)
+sudo ./strix-halo-setup.sh -y              # Accept each prompt's default
 sudo ./strix-halo-setup.sh --fixes-only    # Hardware fixes only
 sudo ./strix-halo-setup.sh --no-z13ctl     # Skip z13ctl installation
 sudo ./strix-halo-setup.sh --help          # Show all options
@@ -97,10 +102,10 @@ On ASUS devices where `z13ctl` is supported, the installer creates `pwrcfg` and 
 
 | Command | Maps to |
 | :--- | :--- |
-| `z13ctl status` | `z13ctl status` |
-| `z13ctl profile --set quiet` | `z13ctl profile --set quiet` |
-| `z13ctl tdp --set 50` | `z13ctl tdp --set 50` |
-| `z13ctl apply --mode rainbow` | `z13ctl apply --mode rainbow` |
+| `pwrcfg status` | `z13ctl status` |
+| `pwrcfg silent` | `z13ctl profile --set quiet` |
+| `pwrcfg tdp --set 50` | `z13ctl tdp --set 50` |
+| `gz302-rgb rainbow` | `z13ctl apply --mode rainbow` |
 
 ---
 
@@ -147,7 +152,7 @@ The scripts automatically detect your kernel and adapt:
 ## Repository Structure
 
 ```text
-GZ302-Linux-Setup/
+halo-apu-linux-setup/
 ├── strix-halo-setup.sh             # Unified installer (single entry point)
 ├── strix-halo-lib/                 # Core libraries (manager-based)
 │   ├── utils.sh               # Shared utilities, logging, backups
@@ -163,7 +168,6 @@ GZ302-Linux-Setup/
 │   └── technical/             # Hardware research and obsolescence analysis
 │       ├── external-integrations-catalog.md  # Strix Halo ecosystem catalog (NEW)
 │       └── strix-halo-platform-transition-plan.md
-└── legacy/                    # Deprecated and replaced scripts
 ```
 
 ---
@@ -212,7 +216,7 @@ This removes all GZ302 tools, z13ctl daemon/config, systemd services, udev rules
 
 - **Documentation:** See the [docs/](docs/) directory for user guides and [docs/technical/](docs/technical/) for hardware research.
 - **AI Guidelines:** Strict rules for LLM/Copilot contributions are in [.github/copilot-instructions.md](.github/copilot-instructions.md).
-- **Issues:** Report bugs on the [Issues page](https://github.com/th3cavalry/strix-halo-linux-setup/issues).
+- **Issues:** Report bugs on the [Issues page](https://github.com/th3cavalry/halo-apu-linux-setup/issues).
 - **Development:** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **License:** MIT
