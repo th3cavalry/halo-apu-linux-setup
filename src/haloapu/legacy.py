@@ -1,4 +1,7 @@
-"""Warn about leftovers from the old Bash installer. Read-only."""
+"""Warn about harmful leftovers from the old Bash installer. Read-only.
+
+cleanup.py removes them.
+"""
 
 from pathlib import Path
 

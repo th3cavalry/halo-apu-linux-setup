@@ -31,10 +31,18 @@ It tells you when `sudo` is needed.
 | `rgb --color C` / `rgb --off` | Z13 lighting through z13ctl |
 | `fix [name]` | Opt-in fix for one symptom; no name lists them |
 | `tray` | Power menu in the system tray |
-| `undo` | Restore changed files and stop services it started |
+| `cleanup` | Set aside files left by the old Bash installer |
+| `undo [--all]` | Reverse the latest command, or all of them |
 
 `undo` does not remove packages, containers or downloaded models. Changes made with
-sudo and without it are recorded separately: run `undo` both ways.
+sudo and without it are recorded separately, so undo them the same way.
+
+## Coming from the Bash version
+
+`sudo halo-apu doctor` lists what the old installer left, and `cleanup` moves it to
+`/var/lib/halo-apu/removed`. That includes sudo rules that let some scripts run as root
+without a password. Files with common names are only touched if their content shows the
+old installer wrote them. z13ctl and boot loader settings are kept.
 
 ## AI apps
 
@@ -43,24 +51,33 @@ sudo and without it are recorded separately: run `undo` both ways.
 | App | Kind | Address |
 | --- | --- | --- |
 | `llama` (default), `llama-vulkan` | distrobox with llama.cpp | |
-| `comfyui`, `vllm` | distrobox | |
+| `comfyui`, `vllm` | distrobox | 127.0.0.1:8000 once started |
 | `ollama` (`--rocm` for ROCm) | service | 127.0.0.1:11434 |
 | `lemonade` | service | 127.0.0.1:13305 |
 | `gufo` (`--model ID`) | service | 127.0.0.1:8080 |
 | `open-webui` | service, adds Ollama | 127.0.0.1:3000 |
-| `sillytavern` | service, adds Ollama | 127.0.0.1:8000 |
+| `sillytavern` | service, adds Ollama | 127.0.0.1:8001 |
+
+Add `--remove` to remove an app. Its models and settings stay.
 
 Services are rootless Podman units (Podman 4.4+) that start when you log in.
 Run `loginctl enable-linger $USER` to start them at boot.
 Images use moving tags such as `latest` and are run as their publishers ship them.
 
-## Limits
+## Distributions
 
-- `--steam` needs multilib (Arch), RPM Fusion (Fedora) or i386 (Debian/Ubuntu) enabled.
-- Package availability differs by release and has only been spot-checked on Ubuntu 24.04.
-- Image-based systems (such as Bazzite): `ai` works if Podman (and distrobox for
-  toolboxes) is present; power, battery and lighting work; package installs are refused.
+| System | Notes |
+| --- | --- |
+| Arch, CachyOS, EndeavourOS, Fedora, openSUSE, Debian, Ubuntu and derivatives | All commands |
+| Bazzite and other rpm-ostree systems | `memory` and `fix` use kernel arguments; packages are layered. `virt` is refused |
+| SteamOS, openSUSE MicroOS family | No package installs, `memory` or GPU fixes |
+
+Packages your release doesn't have are skipped and listed in the plan. For example,
+Ubuntu 24.04 and openSUSE Leap 16 have no Gamescope.
+Only Ubuntu 24.04 has been tried so far, and without Halo hardware.
 
 ## Test
 
     PYTHONPATH=src python3 -m unittest discover -s tests
+
+Testing on real hardware: [docs/testing.md](docs/testing.md).

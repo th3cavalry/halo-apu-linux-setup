@@ -8,6 +8,9 @@ from .features import is_z13
 
 PROFILES = {"quiet": "power-saver", "balanced": "balanced", "performance": "performance"}
 TDP_RANGE = (10, 90)
+PPD_SERVICE = Path("/usr/share/dbus-1/system-services/net.hadess.PowerProfiles.service")
+PPD_SET = ("busctl", "--system", "set-property", "net.hadess.PowerProfiles",
+           "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s")
 BATTERY_CONF = Path("/etc/tmpfiles.d/halo-apu-battery.conf")
 Z13CTL_HELP = (
     "z13ctl is not installed. Arch: AUR package z13ctl-bin. Others: a .deb, .rpm or "
@@ -34,10 +37,13 @@ def power(machine, profile=None, tdp=None):
     if profile:
         if has_z13ctl(machine):
             steps.append(_z13ctl(machine, "profile", "--set", profile))
+        elif not shutil.which("powerprofilesctl") and PPD_SERVICE.exists():
+            # Fedora's tuned-ppd offers the same D-Bus API without the command.
+            steps.append(Run(PPD_SET + (PROFILES[profile],), as_user=True))
         elif shutil.which("powerprofilesctl"):
             steps.append(Run(("powerprofilesctl", "set", PROFILES[profile]), as_user=True))
         else:
-            raise RuntimeError("needs power-profiles-daemon (or z13ctl on a Z13)")
+            raise RuntimeError("needs power-profiles-daemon or tuned-ppd (or z13ctl on a Z13)")
     if tdp is not None:
         low, high = TDP_RANGE
         if not low <= tdp <= high:

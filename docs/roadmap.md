@@ -2,16 +2,16 @@
 
 ## Ported
 Detection, kernel and firmware checks, dry run, undo, gaming, AI apps, shared-memory
-limit, virtual machines, power, battery, lighting, tray, opt-in fixes,
-old-install warnings.
+limit, virtual machines, power, battery, lighting, tray, opt-in fixes, cleanup of
+old installs, rpm-ostree systems.
 
 ## Before 7.0
-- Test on Strix Halo and Gorgon Halo hardware (see llm-engines.md and kernel-audit.md)
-- Package names on Arch, Fedora, openSUSE and Debian
+- Test on Strix Halo and Gorgon Halo hardware (see testing.md)
+- Run each command on Arch, Fedora, openSUSE, Debian and Bazzite
 - Add a LICENSE file
 
 ## Later
-- `gaming` and `virt` on image-based distributions
+- `virt` on image-based distributions
 - Palm detection on the Z13 touchpad, once fixed upstream
 
 ## Not ported

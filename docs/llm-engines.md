@@ -10,7 +10,7 @@ figures on those pages are their authors' own.
 | [Gufo](https://github.com/gufo-org/gufo) | Built only for Strix Halo; MIT | Curated models. Default needs about 40 GiB free |
 | [Lemonade](https://github.com/lemonade-sdk/lemonade) | AMD-backed server, GPU and NPU | Can use other engines as backends, including Gufo, Halogen, ROCmFPX and Strix forks of llama.cpp |
 | llama.cpp [toolboxes](https://github.com/kyuz0/amd-strix-halo-toolboxes) | Any GGUF model | ROCm and Vulkan |
-| [vLLM toolbox](https://github.com/kyuz0/amd-strix-halo-vllm-toolboxes) | Batched serving | |
+| [vLLM toolbox](https://github.com/kyuz0/amd-strix-halo-vllm-toolboxes) | Batched serving | Its launcher listens on every interface; the toolbox is created with `HOST=127.0.0.1` |
 | [Ollama](https://docs.ollama.com/docker) | Easiest model library | Vulkan by default; reports of ROCm falling back to CPU |
 
 Gufo has no authentication, so it is published on 127.0.0.1 only.

@@ -14,12 +14,18 @@ FAMILIES = {
 }
 
 
+# Read-only systems that are not ostree. ostree ones are found by /run/ostree-booted.
+IMAGE_BASED = {"steamos", "opensuse-microos", "opensuse-aeon", "opensuse-kalpa",
+               "opensuse-leap-micro"}
+
+
 @dataclass(frozen=True)
 class System:
     distro: str
     family: str | None
     kernel: str
     atomic: bool  # image-based system: no direct package installs
+    ostree: bool = False  # atomic, managed with rpm-ostree
 
 
 def detect(root: Path = Path("/"), kernel: str | None = None) -> System:
@@ -32,11 +38,13 @@ def detect(root: Path = Path("/"), kernel: str | None = None) -> System:
     except OSError:
         pass
     ids = [info.get("ID", "unknown"), *info.get("ID_LIKE", "").split()]
+    ostree = (root / "run/ostree-booted").exists()
     return System(
         distro=ids[0],
         family=next((FAMILIES[i] for i in ids if i in FAMILIES), None),
         kernel=kernel or platform.release(),
-        atomic=(root / "run/ostree-booted").exists(),
+        atomic=ostree or ids[0] in IMAGE_BASED,
+        ostree=ostree,
     )
 
 
@@ -48,7 +56,8 @@ def kernel_status(system: System) -> tuple[bool, str]:
     major, minor, patch, abi = (int(x or 0) for x in m.groups())
     if (major, minor, patch) >= (6, 18, 4):
         return True, "meets 6.18.4+"
-    if system.distro == "ubuntu":
+    # Mint and other derivatives use Ubuntu's kernels, which are always X.Y.0-ABI.
+    if system.family == "debian" and system.distro != "debian" and patch == 0:
         if (major, minor) == (6, 17) and abi >= 19:
             return True, "Ubuntu HWE kernel with backports"
         if (major, minor) == (6, 14) and system.kernel.endswith("-oem") and abi >= 1018:

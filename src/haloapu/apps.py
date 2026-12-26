@@ -3,10 +3,11 @@
 import re
 from pathlib import Path
 
-from .actions import Run, WriteFile, invoking_user
+from .actions import AtUndo, Run, WriteFile, invoking_user
 from .packages import ensure
 
 # Interactive toolboxes: name -> (box name, image)
+# Flags are the ones the image publisher gives for rootless Podman.
 TOOLBOXES = {
     "llama": ("halo-ai", "docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0"),
     "llama-vulkan": ("halo-ai-vulkan", "docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv"),
@@ -19,19 +20,27 @@ GUFO_MODEL = "qwen4-35b-a3b-q4"  # Gufo's quickstart model; wants 64 GiB of memo
 NPU = Path("/dev/accel/accel0")
 NAMES = tuple(TOOLBOXES) + SERVICES
 
+def _box_flags(name):
+    devices = "--device /dev/dri" if name == "llama-vulkan" else "--device /dev/dri --device /dev/kfd"
+    # start-vllm listens on every interface unless HOST says otherwise.
+    env = " --env HOST=127.0.0.1" if name == "vllm" else ""
+    return f"{devices} --group-add keep-groups --security-opt seccomp=unconfined{env}"
+
+
 NOTES = {
     "llama": "Enter it with: distrobox enter halo-ai",
     "llama-vulkan": "Enter it with: distrobox enter halo-ai-vulkan",
-    "comfyui": "Enter it with: distrobox enter halo-comfyui. Keep ComfyUI on 127.0.0.1.",
-    "vllm": "Enter it with: distrobox enter halo-vllm. vLLM listens on every interface "
-            "unless you pass --host 127.0.0.1.",
+    "comfyui": "Start it with: distrobox enter halo-comfyui, then start_comfy_ui. "
+               "It opens on http://127.0.0.1:8000.",
+    "vllm": "Start it with: distrobox enter halo-vllm, then start-vllm. If you run vLLM by hand, "
+            "pass --host 127.0.0.1: it listens on every interface by default.",
     "ollama": "Ollama: http://127.0.0.1:11434",
     "open-webui": "Open WebUI: http://127.0.0.1:3000 (create the admin account right away)",
     "lemonade": "Lemonade: http://127.0.0.1:13305. Pick backends (including Gufo) in its app. "
                 "In Open WebUI, add http://halo-apu-lemonade:13305/api/v1.",
     "gufo": "Gufo: http://127.0.0.1:8080/v1. The first start downloads about 37 GB; watch it with "
             "journalctl --user -u halo-apu-gufo -f. In Open WebUI, add http://halo-apu-gufo:8080/v1.",
-    "sillytavern": "SillyTavern: http://127.0.0.1:8000. In it, use http://halo-apu-ollama:11434 for Ollama.",
+    "sillytavern": "SillyTavern: http://127.0.0.1:8001. In it, use http://halo-apu-ollama:11434 for Ollama.",
 }
 
 NETWORK = "[Network]\nNetworkName=halo-apu\n"
@@ -79,7 +88,7 @@ def units(name, rocm=False, model=GUFO_MODEL):
                           ["halo-apu-open-webui:/app/backend/data"],
                           "Environment=OLLAMA_BASE_URL=http://halo-apu-ollama:11434\n")
     # Its IP whitelist rejects container traffic. The port is localhost only.
-    return _container(name, "ghcr.io/sillytavern/sillytavern:latest", "8000:8000",
+    return _container(name, "ghcr.io/sillytavern/sillytavern:latest", "8001:8000",
                       ["halo-apu-st-config:/home/node/app/config",
                        "halo-apu-st-data:/home/node/app/data"],
                       "Environment=SILLYTAVERN_WHITELISTMODE=false\n")
@@ -88,7 +97,8 @@ def units(name, rocm=False, model=GUFO_MODEL):
 def plan(machine, system, name, rocm=False, model=None):
     if name in TOOLBOXES:
         box, image = TOOLBOXES[name]
-        create = Run(("distrobox", "create", "--yes", "--name", box, "--image", image), as_user=True)
+        create = Run(("distrobox", "create", "--yes", "--name", box, "--image", image,
+                      "--additional-flags", _box_flags(name)), as_user=True)
         return ensure(system, ("podman", "distrobox")) + [create]
 
     if name == "gufo":
@@ -99,8 +109,7 @@ def plan(machine, system, name, rocm=False, model=None):
     names = ["ollama", name] if name in NEEDS_OLLAMA else [name]
     directory = Path(invoking_user().pw_dir) / ".config/containers/systemd"
     reload = ("systemctl", "--user", "daemon-reload")
-    # The first reload only registers it for undo, to run after files are gone.
-    steps = ensure(system, ("podman",)) + [Run(reload, as_user=True, undo=reload)]
+    steps = ensure(system, ("podman",)) + [AtUndo(reload, as_user=True)]
     steps.append(WriteFile(directory / "halo-apu.network", "# Managed by halo-apu\n" + NETWORK,
                            as_user=True))
     if name == "gufo":
@@ -119,3 +128,16 @@ def plan(machine, system, name, rocm=False, model=None):
         steps.append(Run(("systemctl", "--user", "restart", service), as_user=True,
                          undo=("systemctl", "--user", "stop", service)))
     return steps
+
+
+def remove(name):
+    """Remove one app. Models and settings stay in their volumes and folders."""
+    if name in TOOLBOXES:
+        return [Run(("distrobox", "rm", "--force", TOOLBOXES[name][0]), as_user=True)]
+    unit = Path(invoking_user().pw_dir) / f".config/containers/systemd/halo-apu-{name}.container"
+    if not unit.exists():
+        raise RuntimeError(f"{name} is not installed")
+    reload = ("systemctl", "--user", "daemon-reload")
+    return [AtUndo(reload, as_user=True),
+            Run(("systemctl", "--user", "stop", f"halo-apu-{name}.service"), as_user=True),
+            WriteFile(unit, None, as_user=True), Run(reload, as_user=True)]

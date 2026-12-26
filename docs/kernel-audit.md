@@ -35,6 +35,7 @@ from tests on hardware.
 ## Open
 
 - Palm detection on the Z13 keyboard touchpad has an upstream bug report [8].
+- A high memory limit may affect suspend: a [OneXPlayer Apex project](https://github.com/mazillka/onexplayer-apex-bazzite-fixes) removes one it lists as known problematic.
 - None of the above is verified on hardware.
 
 [1]: https://github.com/yeutterg/omarchy-rog-flow-z13

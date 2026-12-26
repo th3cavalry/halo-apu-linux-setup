@@ -2,24 +2,25 @@
 
 from pathlib import Path
 
-from .actions import Run, WriteFile, invoking_user
-from .packages import INSTALL, install
+from .actions import AtUndo, Run, WriteFile, invoking_user
+from .kernelopts import set_option
+from .packages import available, install
 
-# Steam and Lutris are separate: Steam needs multilib / RPM Fusion / i386 first.
+# Not every release has all of these, so the plan checks first.
 GAMING = ("gamemode", "mangohud", "gamescope")
 STEAM = {"arch": "steam", "fedora": "steam", "debian": "steam-installer", "suse": "steam"}
+STEAM_HINT = {
+    "arch": "Enable multilib in /etc/pacman.conf, then upgrade.",
+    "fedora": "Enable RPM Fusion nonfree.",
+    "debian": "Enable contrib, non-free and i386 (Ubuntu: multiverse), then run apt update.",
+    "suse": "Enable the non-OSS repository.",
+}
 CACHYOS = ("cachyos-gaming-meta", "cachyos-gaming-applications")
 VIRT = {
     "arch": ("qemu-full", "virt-manager", "virt-viewer", "dnsmasq", "libguestfs"),
     "fedora": ("@virtualization",),
     "debian": ("qemu-system", "libvirt-daemon-system", "libvirt-clients", "virt-manager"),
     "suse": ("-t", "pattern", "kvm_server", "kvm_tools"),
-}
-INITRAMFS = {
-    "arch": ("mkinitcpio", "-P"),
-    "fedora": ("dracut", "--force", "--regenerate-all"),
-    "debian": ("update-initramfs", "-u", "-k", "all"),
-    "suse": ("dracut", "--force", "--regenerate-all"),
 }
 TTM_CONF = Path("/etc/modprobe.d/halo-apu-ttm.conf")
 MIN_OS_GIB = 8
@@ -64,20 +65,36 @@ def is_z13(machine) -> bool:
 
 
 def gaming(machine, system, steam=False, lutris=False):
-    extra = ((STEAM[system.family],) if steam else ()) + (("lutris",) if lutris else ())
-    if system.distro == "cachyos":
-        return [install(system, CACHYOS + extra)]
-    # Gamescope is missing from some Debian and Ubuntu releases (24.04 has none).
-    packages = tuple(p for p in GAMING if system.family != "debian" or p != "gamescope")
-    return [install(system, packages + extra)]
+    """Returns (steps, packages that this distro release doesn't have)."""
+    if system.distro == "bazzite":
+        raise RuntimeError("Bazzite already includes these")
+    wanted = CACHYOS if system.distro == "cachyos" else GAMING
+    if lutris:
+        wanted += ("lutris",)
+    missing = [name for name in wanted if not available(system, name)]
+    chosen = [name for name in wanted if name not in missing]
+    if steam:
+        package = STEAM[system.family]
+        if not available(system, package):
+            raise RuntimeError(f"Steam is not in your enabled repositories. {STEAM_HINT[system.family]}")
+        chosen.append(package)
+    if not chosen:
+        raise RuntimeError("your repositories have none of: " + ", ".join(missing))
+    return install(system, chosen), missing
 
 
 def virt(machine, system):
-    user = invoking_user().pw_name
-    steps = [install(system, VIRT[system.family])]
-    if system.family != "fedora":  # Fedora's group enables its own sockets
+    if system.distro == "bazzite":
+        raise RuntimeError("on Bazzite, use: ujust setup-virtualization")
+    if system.atomic:
+        raise RuntimeError("not supported on image-based systems; use virt-manager from Flathub")
+    steps = install(system, VIRT[system.family])
+    if system.family in ("arch", "debian"):
         steps.append(Run(("systemctl", "enable", "--now", "libvirtd")))
-    return steps + [Run(("usermod", "-aG", "libvirt", user))]
+    elif system.family == "suse":  # newer releases split libvirtd into sockets
+        steps.append(Run(("sh", "-c", "systemctl enable --now libvirtd || systemctl enable --now "
+                          "virtqemud.socket virtnetworkd.socket virtstoraged.socket")))
+    return steps + [Run(("usermod", "-aG", "libvirt", invoking_user().pw_name))]
 
 
 def memory(machine, system, gpu_gib):
@@ -85,8 +102,7 @@ def memory(machine, system, gpu_gib):
     limit = machine.ram_gib - MIN_OS_GIB
     if not 1 <= gpu_gib <= limit:
         raise ValueError(f"--gpu-gib must be between 1 and {limit} on this machine")
-    content = f"# Managed by halo-apu\noptions ttm pages_limit={gpu_gib * 262144}\n"
-    return [WriteFile(TTM_CONF, content), Run(INITRAMFS[system.family])]
+    return set_option(system, "ttm", "pages_limit", gpu_gib * 262144, TTM_CONF)
 
 
 def fix(machine, system, name):
@@ -96,11 +112,7 @@ def fix(machine, system, name):
         if not is_z13(machine):
             raise RuntimeError(f"{name} is only for the ROG Flow Z13 (GZ302)")
         _, (path, body), reload = Z13_FIXES[name]
-        # The first run only registers the reload for undo, to run after removal.
-        return [Run(reload, undo=reload), WriteFile(path, "# Managed by halo-apu\n" + body),
+        return [AtUndo(reload), WriteFile(path, "# Managed by halo-apu\n" + body),
                 Run(reload)]
-    if system.atomic or not system.family:
-        raise RuntimeError(f"{name} needs an initramfs rebuild, which isn't supported here yet")
     _, option, value, path = FIXES[name]
-    content = f"# Managed by halo-apu: {name}\noptions amdgpu {option}={value}\n"
-    return [WriteFile(path, content), Run(INITRAMFS[system.family])]
+    return set_option(system, "amdgpu", option, value, path, f"Managed by halo-apu: {name}")

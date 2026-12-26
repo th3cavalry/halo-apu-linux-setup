@@ -3,7 +3,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from haloapu import actions, apps, controls, features, firmware, hardware, legacy, packages, system, tray
+from haloapu import (actions, apps, cleanup, controls, features, firmware, hardware, kernelopts,
+                     legacy, packages, report, system, tray)
 
 
 def fake_root(cpu, kib=131_000_000):
@@ -38,9 +39,13 @@ class Kernel(unittest.TestCase):
             ("ubuntu", "6.17.0-19-generic", True),
             ("ubuntu", "6.17.0-18-generic", False),
             ("ubuntu", "6.14.0-1018-oem", True),
+            ("linuxmint", "6.17.0-19-generic", True),
+            ("pop", "6.17.9-76061709-generic", False),  # not an Ubuntu ABI number
+            ("debian", "6.17.0-19-amd64", False),
         ]
         for distro, kernel, expected in cases:
-            got = system.kernel_status(sysinfo(distro=distro, kernel=kernel))[0]
+            family = "arch" if distro == "arch" else "debian"
+            got = system.kernel_status(sysinfo(family, distro, kernel))[0]
             self.assertEqual(got, expected, kernel)
 
 
@@ -52,7 +57,23 @@ def as_alice_virt():
     return mock.patch.object(features, "invoking_user", return_value=mock.Mock(pw_name="alice"))
 
 
-class Features(unittest.TestCase):
+def tools(*names):
+    """Pretend only these commands are installed, and every package exists."""
+    fake = lambda name: f"/usr/bin/{name}" if name in names else None
+    return mock.patch.multiple(packages, which=fake), mock.patch.object(kernelopts, "which", fake)
+
+
+class WithTools(unittest.TestCase):
+    TOOLS = ("mkinitcpio",)
+
+    def setUp(self):
+        for patch in (*tools(*self.TOOLS),
+                      mock.patch.object(features, "available", return_value=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+
+class Features(WithTools):
     machine = hardware.detect(fake_root("AMD RYZEN AI MAX+ 395"))
 
     @as_alice()
@@ -69,7 +90,7 @@ class Features(unittest.TestCase):
     def test_memory_limits(self):
         with self.assertRaises(ValueError):
             features.memory(self.machine, sysinfo(), 125)
-        content = features.memory(self.machine, sysinfo(), 96)[0].content
+        content = features.memory(self.machine, sysinfo(), 96)[1].content
         self.assertIn("pages_limit=25165824", content)
 
 
@@ -81,17 +102,17 @@ class Undo(unittest.TestCase):
         plan = [actions.WriteFile(d / "old", "after"), actions.WriteFile(d / "new", "x")]
         actions.apply(plan, journal)
         actions.apply(plan, journal)  # second run must not overwrite the backup
-        actions.undo(journal)
+        actions.undo(journal, everything=True)
         self.assertEqual((d / "old").read_text(), "before")
         self.assertFalse((d / "new").exists())
 
 
-class Fixes(unittest.TestCase):
+class Fixes(WithTools):
     machine = hardware.detect(fake_root("AMD RYZEN AI MAX+ 395"))
 
     def test_display_fixes_replace_each_other(self):
-        a = features.fix(self.machine, sysinfo(), "display-artifacts")[0]
-        b = features.fix(self.machine, sysinfo(), "display-freeze")[0]
+        a = features.fix(self.machine, sysinfo(), "display-artifacts")[1]
+        b = features.fix(self.machine, sysinfo(), "display-freeze")[1]
         self.assertEqual(a.path, b.path)
         self.assertIn("dcdebugmask=0x410", b.content)
 
@@ -130,6 +151,11 @@ class Apps(unittest.TestCase):
         for name in apps.SERVICES:
             self.assertIn("PublishPort=127.0.0.1:", apps.units(name), name)
 
+    def test_toolbox_flags(self):
+        self.assertIn("HOST=127.0.0.1", apps._box_flags("vllm"))
+        self.assertIn("/dev/kfd", apps._box_flags("llama"))
+        self.assertNotIn("/dev/kfd", apps._box_flags("llama-vulkan"))
+
     def test_ollama_backends(self):
         self.assertIn("ollama:latest", apps.units("ollama"))
         self.assertNotIn("/dev/kfd", apps.units("ollama"))
@@ -137,7 +163,7 @@ class Apps(unittest.TestCase):
 
     @as_alice()
     def test_web_ui_brings_ollama_and_needs_no_root_when_podman_exists(self, _):
-        with mock.patch.object(packages.shutil, "which", return_value="/usr/bin/x"):
+        with mock.patch.object(packages, "which", return_value="/usr/bin/x"):
             plan = apps.plan(Z13, sysinfo(), "open-webui")
         self.assertFalse(actions.needs_root(plan))
         files = [a.path.name for a in plan if isinstance(a, actions.WriteFile)]
@@ -146,7 +172,7 @@ class Apps(unittest.TestCase):
 
     def test_atomic_cannot_install(self):
         atomic = system.System("bazzite", "fedora", "6.19", True)
-        with mock.patch.object(packages.shutil, "which", return_value=None):
+        with mock.patch.object(packages, "which", return_value=None):
             with self.assertRaises(RuntimeError):
                 apps.plan(Z13, atomic, "llama")
 
@@ -165,9 +191,120 @@ class Gufo(unittest.TestCase):
 
 
 class Gaming(unittest.TestCase):
-    def test_no_gamescope_on_debian_family(self):
-        self.assertNotIn("gamescope", features.gaming(Z13, sysinfo("debian", "ubuntu"))[0].argv)
-        self.assertIn("gamescope", features.gaming(Z13, sysinfo())[0].argv)
+    def test_skips_packages_the_release_lacks(self):
+        leap = sysinfo("suse", "opensuse-leap")
+        with mock.patch.object(features, "available", lambda _, name: name == "gamemode"):
+            steps, missing = features.gaming(Z13, leap)
+            self.assertEqual(steps[-1].argv[-1], "gamemode")
+            self.assertEqual(missing, ["mangohud", "gamescope"])
+            with self.assertRaisesRegex(RuntimeError, "non-OSS"):
+                features.gaming(Z13, leap, steam=True)
+
+    def test_bazzite_is_pointed_elsewhere(self):
+        bazzite = system.System("bazzite", "fedora", "7.0", True, True)
+        for command in (features.gaming, features.virt):
+            with self.assertRaisesRegex(RuntimeError, "Bazzite"):
+                command(Z13, bazzite)
+
+
+class ImageBased(unittest.TestCase):
+    ostree = system.System("bazzite", "fedora", "7.0", True, True)
+
+    def options(self, pending):
+        with mock.patch.object(kernelopts, "_pending_kargs", return_value=pending.split()):
+            return features.memory(Z13, self.ostree, 96)
+
+    def test_detection(self):
+        root = fake_root("x")
+        (root / "etc").mkdir()
+        (root / "etc/os-release").write_text('ID=steamos\nID_LIKE=arch\n')
+        found = system.detect(root, "6.18.4")
+        self.assertTrue(found.atomic)
+        self.assertFalse(found.ostree)
+        with self.assertRaises(RuntimeError):
+            features.memory(Z13, found, 96)
+
+    def test_kernel_arguments(self):
+        run = self.options("quiet rw")[0]
+        self.assertEqual(run.argv[2:], ("--append-if-missing=ttm.pages_limit=25165824",))
+        self.assertEqual(run.undo[2:], ("--delete-if-present=ttm.pages_limit=25165824",))
+
+    def test_replaces_an_old_value_and_restores_it(self):
+        run = self.options("quiet ttm.pages_limit=5")[0]
+        self.assertIn("--delete-if-present=ttm.pages_limit=5", run.argv)
+        self.assertIn("--append-if-missing=ttm.pages_limit=5", run.undo)
+
+    def test_already_set(self):
+        self.assertEqual(self.options("ttm.pages_limit=25165824"), [])
+
+
+class Rebuild(unittest.TestCase):
+    def command(self, family, *installed):
+        with tools(*installed)[1]:
+            return kernelopts.rebuild_command(sysinfo(family))[0]
+
+    def test_choice(self):
+        self.assertEqual(self.command("arch", "mkinitcpio", "limine-mkinitcpio"), "limine-mkinitcpio")
+        self.assertEqual(self.command("arch", "dracut", "dracut-rebuild"), "dracut-rebuild")
+        self.assertEqual(self.command("fedora", "dracut"), "dracut")
+        with self.assertRaises(RuntimeError):
+            self.command("arch", "dracut")
+
+
+class Cleanup(WithTools):
+    def setUp(self):
+        super().setUp()
+        self.root = fake_root("x")
+        self.home = Path(tempfile.mkdtemp())
+        patch = mock.patch.object(cleanup, "invoking_user", return_value=mock.Mock(pw_dir=str(self.home)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def add(self, name, text="x"):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_leaves_the_users_own_files(self):
+        self.add("etc/modprobe.d/amdgpu.conf", "options amdgpu ppfeaturemask=0xffffffff")
+        self.add("etc/modprobe.d/mt7925.conf", "options mt7925e disable_aspm=1")
+        self.assertEqual(cleanup.plan(sysinfo(), self.root), [])
+
+    def test_finds_old_files(self):
+        self.add("etc/sudoers.d/strix-halo")
+        self.add("etc/modprobe.d/hid-asus.conf", "# ASUS HID configuration for GZ302")
+        self.add("etc/systemd/system/reload-hid_asus.service", "Description=GZ302")
+        steps = cleanup.plan(sysinfo(), self.root)
+        self.assertEqual(sum(isinstance(step, actions.SetAside) for step in steps), 3)
+        self.assertEqual(steps[0].argv, ("systemctl", "disable", "--now", "reload-hid_asus.service"))
+        self.assertEqual(steps[-1].argv, ("mkinitcpio", "-P"))
+
+    def test_set_aside_and_undo(self):
+        rule = self.add("etc/sudoers.d/strix-halo")
+        rule.chmod(0o440)
+        binary = self.root / "usr/local/share/strix-halo/icon"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"\xff\x00")
+        journal = self.root / "state/journal.json"
+        actions.apply(cleanup.plan(sysinfo(), self.root), journal)
+        self.assertEqual(cleanup.find(self.root), [])
+        actions.undo(journal)
+        self.assertEqual(rule.stat().st_mode & 0o777, 0o440)
+        self.assertEqual(binary.read_bytes(), b"\xff\x00")
+
+
+class Report(unittest.TestCase):
+    def test_gpu_memory(self):
+        root = fake_root("x")
+        device = root / "sys/class/drm/card1/device"
+        device.mkdir(parents=True)
+        (device / "mem_info_vram_total").write_text(str(512 << 20))
+        (device / "mem_info_gtt_total").write_text(str(96 << 30))
+        limit = root / "sys/module/ttm/parameters/pages_limit"
+        limit.parent.mkdir(parents=True)
+        limit.write_text("25165824")
+        self.assertEqual(report.gpu_memory(root), "0.5 GiB reserved in BIOS, 96 GiB shared, limit 96 GiB")
 
 
 class Controls(unittest.TestCase):
@@ -208,6 +345,18 @@ class UndoCommands(unittest.TestCase):
         plan = [actions.Run(("true",), undo=record), actions.WriteFile(d / "unit", "x"),
                 actions.Run(("true",), undo=("true",))]
         actions.apply(plan, journal)
-        actions.apply(plan, journal)  # no duplicate undo commands
         self.assertEqual(len(actions.undo(journal)), 3)
         self.assertEqual(log.read_text().strip(), "0")
+
+    def test_undo_reverses_one_command_at_a_time(self):
+        d = Path(tempfile.mkdtemp())
+        journal = d / "journal.json"
+        actions.apply([actions.WriteFile(d / "a", "1")], journal, "first")
+        actions.apply([actions.WriteFile(d / "b", "2")], journal, "second")
+        actions.apply([actions.Run(("true",))], journal, "nothing to reverse")
+        self.assertIn("undid: halo-apu second", actions.undo(journal))
+        self.assertTrue((d / "a").exists())
+        self.assertFalse((d / "b").exists())
+        actions.undo(journal)
+        self.assertFalse((d / "a").exists())
+        self.assertEqual(actions.undo(journal), [])
